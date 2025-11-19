@@ -1,0 +1,306 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { PublicClientApplication } from '@azure/msal-browser';
+import { msalConfig, loginRequest, isDevelopmentMode } from '../config/authConfig';
+import { entraAuthService } from '../services/entraAuthService';
+import { getMockEmployees, generateMockToken } from '../utils/mockAuth';
+import { useAuth } from '../context/AuthContext';
+import type { EntraUser } from '../types/entra';
+
+export const EntraLogin: React.FC = () => {
+  const [selectedEmployee, setSelectedEmployee] = useState('');
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const navigate = useNavigate();
+  const { loginWithEntra } = useAuth();
+
+  const handleDevLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEmployee) {
+      setError('Please select an employee');
+      return;
+    }
+
+    setError('');
+    setIsLoading(true);
+
+    try {
+      const response = await entraAuthService.devLogin({ employeeCode: selectedEmployee });
+
+      localStorage.setItem('entra_token', response.token);
+      const userData: EntraUser = {
+        employeeCode: response.employeeCode,
+        employeeName: response.employeeName,
+        email: response.email,
+        role: response.role,
+        isAdmin: response.isAdmin,
+        isHR: response.isHR,
+      };
+      localStorage.setItem('entra_user', JSON.stringify(userData));
+
+      // Update auth context with Entra user
+      loginWithEntra(userData);
+
+      navigate('/');
+    } catch (err: any) {
+      setError(err.message || 'Login failed');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleEntraLogin = async () => {
+    setError('');
+    setIsLoading(true);
+
+    try {
+      const msalInstance = new PublicClientApplication(msalConfig);
+      await msalInstance.initialize();
+
+      const loginResponse = await msalInstance.loginPopup(loginRequest);
+
+      if (loginResponse.accessToken) {
+        const validationResponse = await entraAuthService.validateEmployee(
+          loginResponse.accessToken
+        );
+
+        localStorage.setItem('entra_token', validationResponse.token);
+        const userData: EntraUser = {
+          employeeCode: validationResponse.employeeCode,
+          employeeName: validationResponse.employeeName,
+          email: validationResponse.email,
+          role: validationResponse.role,
+          isAdmin: validationResponse.isAdmin,
+          isHR: validationResponse.isHR,
+        };
+        localStorage.setItem('entra_user', JSON.stringify(userData));
+
+        // Update auth context with Entra user
+        loginWithEntra(userData);
+
+        navigate('/');
+      }
+    } catch (err: any) {
+      setError(err.message || 'Entra ID login failed');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const mockEmployees = getMockEmployees();
+
+  return (
+    <div
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#f8fafc',
+      }}
+    >
+      <div
+        style={{
+          backgroundColor: 'white',
+          padding: '2rem',
+          borderRadius: '0.5rem',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
+          width: '100%',
+          maxWidth: '400px',
+        }}
+      >
+        <h1 style={{ marginBottom: '0.5rem' }}>Epsilon Bus Management</h1>
+        <p style={{ color: '#64748b', marginBottom: '2rem' }}>
+          Sign in with Microsoft Entra ID
+        </p>
+
+        {isDevelopmentMode ? (
+          <div>
+            <div
+              style={{
+                backgroundColor: '#fef3c7',
+                border: '1px solid #fbbf24',
+                padding: '0.75rem',
+                borderRadius: '0.25rem',
+                marginBottom: '1.5rem',
+                fontSize: '0.875rem',
+              }}
+            >
+              Development Mode: Mock authentication enabled
+            </div>
+
+            <form onSubmit={handleDevLogin}>
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500' }}>
+                  Select Employee
+                </label>
+                <select
+                  value={selectedEmployee}
+                  onChange={(e) => setSelectedEmployee(e.target.value)}
+                  required
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '0.25rem',
+                    backgroundColor: 'white',
+                  }}
+                >
+                  <option value="">-- Select an employee --</option>
+                  {mockEmployees.map((emp) => (
+                    <option key={emp.employeeCode} value={emp.employeeCode}>
+                      {emp.employeeName} ({emp.employeeCode})
+                      {emp.isAdmin && ' - Admin'}
+                      {emp.isHR && ' - HR'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {error && (
+                <div style={{ color: '#ef4444', marginBottom: '1rem', fontSize: '0.875rem' }}>
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isLoading}
+                style={{
+                  width: '100%',
+                  padding: '0.75rem',
+                  backgroundColor: '#2563eb',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '0.25rem',
+                  cursor: isLoading ? 'not-allowed' : 'pointer',
+                  opacity: isLoading ? 0.7 : 1,
+                  marginBottom: '0.75rem',
+                }}
+              >
+                {isLoading ? 'Signing in...' : 'Dev Login'}
+              </button>
+            </form>
+
+            <div
+              style={{
+                textAlign: 'center',
+                margin: '1.5rem 0',
+                color: '#94a3b8',
+                fontSize: '0.875rem',
+              }}
+            >
+              OR
+            </div>
+
+            <button
+              onClick={handleEntraLogin}
+              disabled={isLoading}
+              style={{
+                width: '100%',
+                padding: '0.75rem',
+                backgroundColor: 'white',
+                color: '#1e293b',
+                border: '1px solid #e2e8f0',
+                borderRadius: '0.25rem',
+                cursor: isLoading ? 'not-allowed' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.5rem',
+              }}
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 21 21"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path d="M10 0H0V10H10V0Z" fill="#F25022" />
+                <path d="M21 0H11V10H21V0Z" fill="#7FBA00" />
+                <path d="M10 11H0V21H10V11Z" fill="#00A4EF" />
+                <path d="M21 11H11V21H21V11Z" fill="#FFB900" />
+              </svg>
+              Sign in with Microsoft (Production)
+            </button>
+
+            <div
+              style={{
+                marginTop: '1.5rem',
+                padding: '1rem',
+                backgroundColor: '#f1f5f9',
+                borderRadius: '0.25rem',
+                fontSize: '0.75rem',
+                color: '#64748b',
+              }}
+            >
+              <strong>Note:</strong> The "Sign in with Microsoft" button will only work when
+              properly configured with Entra ID credentials in production.
+            </div>
+          </div>
+        ) : (
+          <div>
+            {error && (
+              <div style={{ color: '#ef4444', marginBottom: '1rem', fontSize: '0.875rem' }}>
+                {error}
+              </div>
+            )}
+
+            <button
+              onClick={handleEntraLogin}
+              disabled={isLoading}
+              style={{
+                width: '100%',
+                padding: '0.75rem',
+                backgroundColor: '#0078d4',
+                color: 'white',
+                border: 'none',
+                borderRadius: '0.25rem',
+                cursor: isLoading ? 'not-allowed' : 'pointer',
+                opacity: isLoading ? 0.7 : 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.5rem',
+              }}
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 21 21"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path d="M10 0H0V10H10V0Z" fill="#F25022" />
+                <path d="M21 0H11V10H21V0Z" fill="#7FBA00" />
+                <path d="M10 11H0V21H10V11Z" fill="#00A4EF" />
+                <path d="M21 11H11V21H21V11Z" fill="#FFB900" />
+              </svg>
+              {isLoading ? 'Signing in...' : 'Sign in with Microsoft'}
+            </button>
+          </div>
+        )}
+
+        <div
+          style={{
+            marginTop: '1.5rem',
+            textAlign: 'center',
+            fontSize: '0.875rem',
+            color: '#64748b',
+          }}
+        >
+          <a
+            href="/login"
+            style={{
+              color: '#2563eb',
+              textDecoration: 'none',
+            }}
+          >
+            Use legacy login instead
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+};
